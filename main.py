@@ -2,31 +2,33 @@
 
 import os
 
-ENTRY_TEXT = """// JSON cleanup: keep the first record for each id, sorted by ascending numeric id.
-const chunks = [];
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => chunks.push(chunk));
+ENTRY_TEXT = """// JSON cleanup (Node.js 22): keep the first record per id, sort by ascending numeric id.
 
-process.stdin.on("end", () => {
+async function main() {
+  const chunks = []; // stdin chunks, joined once below (linear)
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) chunks.push(chunk);
   const records = JSON.parse(chunks.join(""));
 
-  // One pass: keep the first whole record for each id (so every field survives);
-  // later duplicates, whatever data they carry, are dropped.
-  const firstById = new Map();
+  // One pass: the first record per id is kept whole, so every field
+  // survives; later duplicates are dropped, whatever data they carry.
+  const seenIds = new Set();
+  const survivors = [];
   for (const record of records) {
-    if (!firstById.has(record.id)) {
-      firstById.set(record.id, record);
+    if (!seenIds.has(record.id)) {
+      seenIds.add(record.id);
+      survivors.push(record);
     }
   }
 
-  // Sort only the survivors. Their ids are unique, so a direct numeric
-  // comparison orders them correctly, including negatives and large safe integers.
-  const sortedRecords = [...firstById.values()].sort((a, b) =>
-    a.id < b.id ? -1 : 1,
-  );
+  // Explicit </> is exact (-1/0/1) for all safe integers, negatives
+  // included; (a.id - b.id) can round near +/-(2^53 - 1).
+  survivors.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-  process.stdout.write(JSON.stringify(sortedRecords));
-});
+  process.stdout.write(JSON.stringify(survivors)); // [] in, [] out
+}
+
+main();
 """
 
 
